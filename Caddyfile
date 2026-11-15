@@ -1,0 +1,4 @@
+occimet.fr, admin.occimet.fr {
+	encode zstd gzip
+	reverse_proxy nextjs:3000
+}
