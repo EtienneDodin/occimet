@@ -1,0 +1,38 @@
+ARG NODE_VERSION=24-slim
+
+# Dependencies
+FROM node:${NODE_VERSION} AS deps
+WORKDIR /app
+COPY package.json package-lock.json ./
+# Scripts d'install désactivés : better-sqlite3 fournit ses binaires précompilés
+# (prebuilds/), inutile de le recompiler avec node-gyp
+RUN --mount=type=cache,target=/root/.npm \
+    npm ci --no-audit --no-fund --ignore-scripts
+
+# Build
+FROM node:${NODE_VERSION} AS build
+WORKDIR /app
+COPY --from=deps /app/node_modules ./node_modules
+COPY . .
+ENV NODE_ENV=production
+ENV NEXT_TELEMETRY_DISABLED=1
+RUN npm run build
+
+# Runtime
+FROM node:${NODE_VERSION}
+WORKDIR /app
+ENV NODE_ENV=production
+ENV NEXT_TELEMETRY_DISABLED=1
+ENV PORT=3000
+ENV HOSTNAME=0.0.0.0
+
+COPY --from=build --chown=node:node /app/public ./public
+COPY --from=build --chown=node:node /app/.next/standalone ./
+COPY --from=build --chown=node:node /app/.next/static ./.next/static
+
+# /data : volume SQLite, doit être accessible en écriture par l'utilisateur node
+RUN mkdir -p /data && chown node:node /data /app/.next
+
+USER node
+EXPOSE 3000
+CMD ["node", "server.js"]
